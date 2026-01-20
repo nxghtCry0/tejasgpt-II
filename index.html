@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Tejas GPT II</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        /* CSS Variables for Theme Support */
+        :root {
+            --bg: #09090b;
+            --panel: #18181b;
+            --border: #27272a;
+            --text-main: #e4e4e7;
+            --text-muted: #a1a1aa;
+            --accent: #10b981;
+            /* Green accent */
+            --accent-glow: rgba(16, 185, 129, 0.2);
+            --input-bg: #101012;
+            --hover-bg: rgba(255, 255, 255, 0.05);
+            --scroll-thumb: #52525b;
+        }
+
+        .light-mode {
+            --bg: #ffffff;
+            --panel: #f4f4f5;
+            --border: #e4e4e7;
+            --text-main: #18181b;
+            --text-muted: #71717a;
+            --accent: #059669;
+            --accent-glow: rgba(5, 150, 105, 0.2);
+            --input-bg: #ffffff;
+            --hover-bg: rgba(0, 0, 0, 0.05);
+            --scroll-thumb: #d4d4d8;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            transition: background 0.3s, color 0.3s;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .glass {
+            background: var(--panel);
+            border: 1px solid var(--border);
+        }
+
+        .btn-hover {
+            transition: all 0.2s;
+        }
+
+        .btn-hover:active {
+            transform: scale(0.96);
+        }
+
+        /* Custom Checkbox */
+        .custom-checkbox {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border: 1px solid var(--text-muted);
+            border-radius: 3px;
+            cursor: pointer;
+            display: grid;
+            place-content: center;
+        }
+
+        .custom-checkbox::before {
+            content: "";
+            width: 8px;
+            height: 8px;
+            transform: scale(0);
+            transition: 120ms transform ease-in-out;
+            background: var(--accent);
+            clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+        }
+
+        .custom-checkbox:checked::before {
+            transform: scale(1);
+        }
+
+        .custom-checkbox:checked {
+            border-color: var(--accent);
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--scroll-thumb);
+            border-radius: 4px;
+            border: 2px solid var(--bg);
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef, Component } = React;
+        const API = "http://127.0.0.1:4141";
+        const WS_API = "ws://127.0.0.1:4141/ws/terminal";
+        const UI_VERSION = "1.0.2";
+
+        class ErrorBoundary extends Component {
+            constructor(props) { super(props); this.state = { hasError: false, error: null }; }
+            static getDerivedStateFromError(error) { return { hasError: true, error }; }
+            render() {
+                if (this.state.hasError) {
+                    return (
+                        <div className="p-10 text-red-500 overflow-auto h-screen bg-[#09090b]">
+                            <h1 className="text-xl font-bold mb-4">UI Crashed</h1>
+                            <div className="font-mono text-xs whitespace-pre-wrap bg-red-900/20 p-4 rounded border border-red-500/50">
+                                {this.state.error && this.state.error.toString()}
+                                <br /><br />
+                                {this.state.error && this.state.error.stack}
+                            </div>
+                        </div>
+                    );
+                }
+                return this.props.children;
+            }
+        }
+
+        const Icon = ({ n, s = 16, c = "" }) => {
+            useEffect(() => lucide.createIcons(), [n]);
+            return <i data-lucide={n} width={s} height={s} className={c}></i>
+        };
+
+        const Modal = ({ show, title, onClose, children }) => {
+            if (!show) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+                    <div className="bg-[var(--panel)] border border-[var(--border)] rounded-xl shadow-2xl max-w-lg w-full m-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+                        <div className="px-6 py-4 border-b border-[var(--border)] flex justify-between items-center bg-[var(--bg)]/50">
+                            <h3 className="font-bold text-[var(--accent)]">{title}</h3>
+                            <button onClick={onClose} className="hover:text-[var(--text-main)] text-[var(--text-muted)]"><Icon n="x" s={20} /></button>
+                        </div>
+                        <div className="p-6">
+                            {children}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const Toast = ({ msg, onClose }) => (
+            <div className="fixed bottom-4 right-4 bg-[var(--panel)] border border-[var(--border)] p-4 rounded-lg shadow-xl flex items-center gap-3 animate-in slide-in-from-right duration-300 z-50">
+                <Icon n="bell" s={16} c="text-[var(--accent)]" />
+                <span className="text-sm font-medium">{msg}</span>
+                <button onClick={onClose} className="hover:text-[var(--text-main)] text-[var(--text-muted)] ml-2"><Icon n="x" s={14} /></button>
+            </div>
+        );
+
+        const Terminal = ({ theme, id, onClose }) => {
+            const [lines, setLines] = useState([]);
+            const [input, setInput] = useState("");
+            const ws = useRef(null);
+            const bottomRef = useRef(null);
+
+            useEffect(() => {
+                ws.current = new WebSocket(`${WS_API}/${id}`);
+                ws.current.onmessage = (e) => {
+                    const chunk = e.data;
+                    setLines(prev => {
+                        const parts = chunk.split('\n');
+                        const newLines = prev.length > 0 ? [...prev] : [""];
+
+                        // Append first part to the last line
+                        newLines[newLines.length - 1] = (newLines[newLines.length - 1] || "") + parts[0];
+
+                        // Add the rest as new lines
+                        for (let i = 1; i < parts.length; i++) {
+                            newLines.push(parts[i]);
+                        }
+
+                        return newLines.slice(-500);
+                    });
+                };
+                return () => ws.current?.close();
+            }, [id]);
+
+            useEffect(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), [lines]);
+
+            return (
+                <div className={`flex-1 flex flex-col mono text-xs p-4 min-h-0 ${theme === 'light' ? 'bg-white text-gray-800' : 'bg-black text-gray-300'}`}>
+                    <div className="flex-1 overflow-y-auto space-y-1 min-h-0">
+                        {lines.map((l, i) => <div key={i} className="whitespace-pre-wrap break-all">{l}</div>)}
+                        <div ref={bottomRef}></div>
+                    </div>
+                    <div className="flex items-center gap-2 mt-2 pt-2 border-t border-[var(--border)] shrink-0">
+                        <span className="text-[var(--accent)] font-bold">$</span>
+                        <input value={input} onChange={e => setInput(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') { ws.current.send(input); setLines(p => [...p, `> ${input}\n`]); setInput(""); } }}
+                            className="flex-1 bg-transparent outline-none" autoFocus />
+                    </div>
+                </div>
+            );
+        };
+
+        const TerminalManager = ({ theme }) => {
+            const [terminals, setTerminals] = useState([]);
+            const [activeId, setActiveId] = useState(null);
+
+            const fetchTerms = () => fetch(`${API}/api/terminals`).then(r => r.json()).then(d => {
+                setTerminals(d);
+                // Check if activeId is still valid
+                if (d.length > 0) {
+                    if (!activeId || !d.find(t => t.id === activeId)) setActiveId(d[0].id);
+                } else setActiveId(null);
+            });
+
+            useEffect(() => { fetchTerms(); }, []);
+
+            const createTerm = () => fetch(`${API}/api/terminals`, { method: 'POST' }).then(() => fetchTerms());
+
+            const deleteTerm = (id) => {
+                if (!confirm("Kill this terminal?")) return;
+                fetch(`${API}/api/terminals/${id}`, { method: 'DELETE' }).then(() => {
+                    fetchTerms();
+                });
+            };
+
+            return (
+                <div className="flex-1 flex flex-col min-h-0">
+                    <div className="flex items-center gap-2 px-4 py-2 bg-[var(--panel)] border-b border-[var(--border)] overflow-x-auto shrink-0">
+                        {terminals.map((t, i) => (
+                            <div key={t.id} onClick={() => setActiveId(t.id)}
+                                className={`flex items-center gap-2 px-3 py-1.5 rounded-t text-xs cursor-pointer border-b-2 transition-colors ${activeId === t.id ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--bg)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}>
+                                <Icon n="terminal" s={12} />
+                                <span className="font-mono">{t.name}</span>
+                                <button onClick={(e) => { e.stopPropagation(); deleteTerm(t.id); }} className="hover:text-red-500 rounded"><Icon n="x" s={10} /></button>
+                            </div>
+                        ))}
+                        <button onClick={createTerm} className="p-1 hover:bg-[var(--hover-bg)] rounded text-[var(--text-muted)] hover:text-[var(--accent)]" title="New Terminal">
+                            <Icon n="plus" s={14} />
+                        </button>
+                    </div>
+                    {activeId ? <Terminal key={activeId} id={activeId} theme={theme} /> :
+                        <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-muted)] gap-2">
+                            <Icon n="terminal-square" s={32} />
+                            <p>No active terminal</p>
+                            <button onClick={createTerm} className="px-3 py-1 bg-[var(--accent)] text-white rounded text-xs font-bold">Create New</button>
+                        </div>
+                    }
+                </div>
+            );
+        };
+
+        const FileNode = ({ node, depth = 0, selected, toggleSelect }) => {
+            const [expanded, setExpanded] = useState(false);
+            if (!node) return null;
+            const isChecked = selected.has(node.path);
+
+            return (
+                <div className="select-none">
+                    <div className="flex items-center gap-3 py-1.5 px-2 hover:bg-[var(--hover-bg)] group"
+                        style={{ paddingLeft: depth * 16 + 12 + 'px' }}>
+
+                        <input type="checkbox"
+                            className="custom-checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelect(node)}
+                        />
+
+                        <div className="flex-1 flex items-center gap-2 cursor-pointer"
+                            onClick={() => node.type === 'folder' && setExpanded(!expanded)}>
+
+                            <Icon n={node.type === 'folder' ? (expanded ? "folder-open" : "folder") : "file-code"}
+                                s={15} c={node.type === 'folder' ? "text-[var(--accent)]" : "text-[var(--text-muted)]"} />
+
+                            <span className={`text-[13px] truncate ${isChecked ? 'text-[var(--text-main)] font-medium' : 'text-[var(--text-muted)]'}`}>
+                                {node.name}
+                            </span>
+                        </div>
+                    </div>
+                    {expanded && node.children && (
+                        <div className="border-l border-[var(--border)] ml-4">
+                            {node.children.map(c => <FileNode key={c.path} node={c} depth={depth + 1} selected={selected} toggleSelect={toggleSelect} />)}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+
+
+        // --- Tether Onboarding Component ---
+        const Tether = ({ show, step, totalSteps, message, targetId, onNext, onSkip }) => {
+            const [style, setStyle] = useState({ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' });
+            const [arrow, setArrow] = useState(null);
+            const cardRef = useRef(null);
+
+            useEffect(() => {
+                if (!show) return;
+                const updatePos = () => {
+                    const el = document.getElementById(targetId);
+                    if (el) {
+                        const rect = el.getBoundingClientRect();
+                        // Determine generic position (defaulting to right of element for nav, bottom for others)
+                        let top = rect.top + rect.height / 2;
+                        let left = rect.right + 20;
+                        let trans = 'translate(0, -50%)';
+                        let arr = 'left';
+
+                        if (rect.left > 100) {
+                            // Main content area
+                            top = rect.bottom + 20;
+                            left = rect.left + rect.width / 2;
+                            trans = 'translate(-50%, 0)';
+                            arr = 'top';
+                        }
+
+                        if (targetId) {
+                            const rect = el.getBoundingClientRect();
+                            const cardRect = cardRef.current?.getBoundingClientRect() || { width: 320, height: 200 };
+
+                            // Re-calculate based on type
+                            if (rect.left < 200) {
+                                top = rect.top + rect.height / 2;
+                                left = rect.right + 20 + cardRect.width / 2;
+                                trans = 'translate(-50%, -50%)';
+                                arr = 'left';
+                            } else {
+                                top = rect.bottom + 20 + cardRect.height / 2;
+                                left = rect.left + rect.width / 2;
+                                trans = 'translate(-50%, -50%)';
+                                arr = 'top';
+                            }
+
+                            // CLAMPING
+                            const padding = 20;
+                            const halfW = cardRect.width / 2;
+                            const halfH = cardRect.height / 2;
+
+                            left = Math.max(halfW + padding, Math.min(left, window.innerWidth - halfW - padding));
+                            top = Math.max(halfH + padding, Math.min(top, window.innerHeight - halfH - padding));
+
+                            if (arr == 'left' && left - halfW > rect.right + 50) arr = null;
+                        } else {
+                            // Center override
+                            top = window.innerHeight / 2;
+                            left = window.innerWidth / 2;
+                            trans = 'translate(-50%, -50%)';
+                            arr = null;
+                        }
+
+                        setStyle({ top, left, transform: trans });
+                        setArrow(arr);
+                    } else {
+                        // Fallback to center if element not found
+                        setStyle({ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' });
+                        setArrow(null);
+                    }
+                };
+                updatePos();
+                window.addEventListener('resize', updatePos);
+                // Slight delay to allow UI to settle (tab switches)
+                const t = setTimeout(updatePos, 100);
+                return () => { window.removeEventListener('resize', updatePos); clearTimeout(t); };
+            }, [show, targetId, step]);
+
+            if (!show) return null;
+
+            return (
+                <div ref={cardRef} className="fixed z-[60] transition-all duration-300 ease-out pointer-events-none" style={{ top: style.top, left: style.left, transform: style.transform }}>
+                    <div className="pointer-events-auto relative">
+                        {/* Glowing Node Visual */}
+                        <div className="absolute -inset-4 bg-[var(--accent)] rounded-full blur-xl opacity-20 animate-pulse"></div>
+                        <div className="glass bg-[var(--bg)] border border-[var(--accent)] p-5 rounded-xl shadow-2xl flex flex-col gap-3 w-72 backdrop-blur-xl relative">
+                            {/* Arrow */}
+                            {arrow === 'left' && <div className="absolute top-1/2 -left-2 w-4 h-4 bg-[var(--bg)] border-l border-b border-[var(--accent)] transform rotate-45 -translate-y-1/2"></div>}
+                            {arrow === 'top' && <div className="absolute -top-2 left-1/2 w-4 h-4 bg-[var(--bg)] border-t border-l border-[var(--accent)] transform rotate-45 -translate-x-1/2"></div>}
+
+                            <div className="flex items-center gap-3 border-b border-[var(--border)] pb-2">
+                                <Icon n="waypoints" s={18} c="text-[var(--accent)]" />
+                                <span className="font-bold text-[var(--accent)] text-xs tracking-wider uppercase">Tether Agent</span>
+                                <span className="ml-auto text-[10px] text-[var(--text-muted)]">{step + 1}/{totalSteps}</span>
+                            </div>
+                            <p className="text-sm text-[var(--text-main)] leading-relaxed text-left">{message}</p>
+                            <div className="flex justify-end gap-2 mt-1">
+                                <button onClick={onSkip} className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-main)] px-2 py-1">Dismiss</button>
+                                <button onClick={onNext} className="text-xs font-bold bg-[var(--accent)] text-white px-4 py-1.5 rounded hover:opacity-90 shadow-lg">{step + 1 === totalSteps ? 'Finish' : 'Next'}</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const LegacyApp = () => {
+            const [tab, setTab] = useState('editor');
+            const [config, setConfig] = useState(null);
+            const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+            const [files, setFiles] = useState([]);
+            const [selected, setSelected] = useState(new Set());
+            const [xml, setXml] = useState("");
+            const [logs, setLogs] = useState([]);
+            const [backups, setBackups] = useState([]);
+            const [status, setStatus] = useState("");
+            const [gitState, setGitState] = useState({ status: '', log: '', branch: '' });
+            const [providers, setProviders] = useState([]);
+            const [showConnectModal, setShowConnectModal] = useState(false);
+            const [showProviderChoiceModal, setShowProviderChoiceModal] = useState(false);
+            const [connectType, setConnectType] = useState('github');
+            const [showPublishModal, setShowPublishModal] = useState(false);
+            const [search, setSearch] = useState("");
+            const [refreshing, setRefreshing] = useState(false);
+            const [toast, setToast] = useState(null);
+
+            // Execution State
+            const [pendingChanges, setPendingChanges] = useState([]);
+            const [selectedChangeIdx, setSelectedChangeIdx] = useState(0); // For Diff View
+            const [contextMenu, setContextMenu] = useState(null); // {x, y, fileIdx, lineIdx, type}
+            const [cmdQueue, setCmdQueue] = useState([]);
+
+            // Tether State
+            const [tetherActive, setTetherActive] = useState(false);
+            const [tetherStep, setTetherStep] = useState(0);
+
+            // Tether Steps Configuration
+            const tetherSteps = [
+                { target: null, msg: "Hello, I'm Tether. I'm here to connect you to your new AI-driven workflow. Let's get started.", action: () => { } },
+                { target: 'nav-files', msg: "Start here in the Files tab. Select the files you want to work on to build your context.", action: () => setTab('files') },
+                { target: 'copy-prompt-btn', msg: "Once you've selected your files, click here. This generates a specialized prompt containing your codebase context.", action: () => setTab('files') },
+                { target: null, msg: "Paste that prompt into your favorite External AI (ChatGPT, Claude, Gemini). Ask it to create features or fix bugs. It will give you an XML response.", action: () => { } },
+                { target: 'nav-editor', msg: "Bring that XML response back here to the Editor tab.", action: () => setTab('editor') },
+                { target: 'xml-input', msg: "Paste the AI's XML response directly into this area.", action: () => setTab('editor') },
+                { target: 'execute-btn', msg: "Click Execute. I will parse the AI's changes and apply them to your project immediately.", action: () => setTab('editor') },
+                { target: 'nav-terminal', msg: "Use the Terminal for system commands, testing, or running your app.", action: () => setTab('terminal') },
+                { target: 'nav-git', msg: "Ready to ship? Connect GitHub, GitLab, or Gitea here and publish with one click.", action: () => setTab('git') },
+                { target: 'nav-settings', msg: "Customize your experience, themes, and safety settings here.", action: () => setTab('settings') },
+                { target: null, msg: "You're all set. The system is yours. Let's build something amazing.", action: () => { } }
+            ];
+
+            useEffect(() => {
+                if (tetherActive && tetherSteps[tetherStep]) {
+                    tetherSteps[tetherStep].action();
+                }
+            }, [tetherStep, tetherActive]);
+
+            const nextTether = () => {
+                if (tetherStep < tetherSteps.length - 1) {
+                    setTetherStep(s => s + 1);
+                } else {
+                    finishTether();
+                }
+            };
+
+            const finishTether = () => {
+                setTetherActive(false);
+                updateConfig('onboarding_completed', true);
+            };
+
+            const showToast = (msg) => {
+                setToast(msg);
+                setTimeout(() => setToast(null), 3000);
+            };
+
+            useEffect(() => {
+                fetch(`${API}/api/init`).then(r => r.json()).then(d => {
+                    setConfig(d.config);
+                    fetchFiles();
+                    // Start Tether if not completed
+                    if (d.config.onboarding_completed === false) {
+                        setTimeout(() => setTetherActive(true), 1000);
+                    }
+                });
+                checkUiUpdates();
+            }, []);
+
+            const checkUiUpdates = async () => {
+                try {
+                    const r = await fetch("https://github.com/nxghtCry0/vcrsef/raw/refs/heads/main/ui.txt");
+                    if (r.ok) {
+                        const ver = (await r.text()).trim();
+                        if (ver !== UI_VERSION) {
+                            if (confirm(`New UI Version ${ver} Available! Update now?`)) {
+                                setStatus("Updating UI...");
+                                const upRes = await fetch(`${API}/api/update_ui`, { method: 'POST' });
+                                const upData = await upRes.json();
+                                if (upData.success) {
+                                    alert("Update Complete! Refreshing...");
+                                    window.location.reload();
+                                } else {
+                                    alert("Update Failed: " + upData.error);
+                                }
+                            }
+                        }
+                    }
+                } catch (e) { console.log("UI Update check failed"); }
+            };
+
+            useEffect(() => {
+                if (config?.theme) document.body.classList.toggle('light-mode', config.theme === 'light');
+            }, [config?.theme]);
+
+            const fetchFiles = async () => {
+                const r = await fetch(`${API}/api/files`);
+                const d = await r.json();
+                setFiles(Array.isArray(d) ? d : []);
+            };
+
+            const handleRefresh = async () => {
+                setRefreshing(true);
+                await fetchFiles();
+                setTimeout(() => setRefreshing(false), 600);
+            };
+
+            const fetchBackups = () => fetch(`${API}/api/backups`).then(r => r.json()).then(setBackups);
+            const fetchGit = () => fetch(`${API}/api/git/status`).then(r => r.json()).then(setGitState);
+            const fetchProviders = () => fetch(`${API}/api/git/providers`).then(r => r.json()).then(setProviders);
+
+            useEffect(() => { fetchProviders(); }, []);
+
+            const toggleSelect = (node) => {
+                const newSet = new Set(selected);
+                const isSelected = newSet.has(node.path);
+                const process = (n, select) => {
+                    if (select) newSet.add(n.path);
+                    else newSet.delete(n.path);
+                    if (n.children) n.children.forEach(c => process(c, select));
+                };
+                if (node.type === 'folder') process(node, !isSelected);
+                else {
+                    if (isSelected) newSet.delete(node.path);
+                    else newSet.add(node.path);
+                }
+                setSelected(newSet);
+            };
+
+            const copyContext = async () => {
+                setStatus("Generating Prompt...");
+                const paths = Array.from(selected);
+                let fullPrompt = config.system_prompt_template || "";
+
+                if (paths.length > 0) {
+                    try {
+                        const r = await fetch(`${API}/api/files/read`, {
+                            method: 'POST',
+                            body: JSON.stringify({ paths: paths })
+                        });
+                        const d = await r.json();
+                        fullPrompt += "\n\n--- PROJECT CONTEXT ---\n";
+                        for (let p in d) {
+                            fullPrompt += `--- FILE: ${p} ---\n${d[p]}\n--- END FILE: ${p} ---\n`;
+                        }
+                    } catch (e) {
+                        setStatus("Error reading files");
+                        return;
+                    }
+                } else {
+                    fullPrompt += "\n\n(No files selected for context)";
+                }
+
+                // Append Terminal Snapshots
+                try {
+                    const tRes = await fetch(`${API}/api/context/terminals`);
+                    const tData = await tRes.json();
+                    if (tData.snapshot) {
+                        fullPrompt += "\n\n--- TERMINAL SNAPSHOTS ---\n" + tData.snapshot + "\n";
+                    }
+                } catch (e) { }
+
+                try {
+                    await navigator.clipboard.writeText(fullPrompt);
+                    setStatus(`Copied! (${paths.length} files + logs)`);
+                } catch (err) {
+                    const ta = document.createElement("textarea");
+                    ta.value = fullPrompt;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand("copy");
+                    document.body.removeChild(ta);
+                    setStatus("Copied (Fallback)");
+                }
+                setTimeout(() => setStatus(""), 3000);
+            };
+
+
+            // --- Simple Diff Logic ---
+            const computeDiff = (oldText, newText) => {
+                const diff = [];
+                if (!oldText) return newText.split('\n').map(l => ({ type: 'add', content: l, status: 'accepted' }));
+                if (!newText) return oldText.split('\n').map(l => ({ type: 'del', content: l, status: 'accepted' }));
+
+                const oldLines = oldText.split('\n');
+                const newLines = newText.split('\n');
+
+                // LCS Matrix
+                const matrix = Array(oldLines.length + 1).fill(null).map(() => Array(newLines.length + 1).fill(0));
+                for (let i = 1; i <= oldLines.length; i++) {
+                    for (let j = 1; j <= newLines.length; j++) {
+                        if (oldLines[i - 1] === newLines[j - 1]) {
+                            matrix[i][j] = matrix[i - 1][j - 1] + 1;
+                        } else {
+                            matrix[i][j] = Math.max(matrix[i - 1][j], matrix[i][j - 1]);
+                        }
+                    }
+                }
+
+                // Backtrack
+                let i = oldLines.length, j = newLines.length;
+                while (i > 0 || j > 0) {
+                    if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
+                        diff.unshift({ type: 'ctx', content: oldLines[i - 1], status: 'accepted' });
+                        i--; j--;
+                    } else if (j > 0 && (i === 0 || matrix[i][j - 1] >= matrix[i - 1][j])) {
+                        diff.unshift({ type: 'add', content: newLines[j - 1], status: 'accepted' });
+                        j--;
+                    } else {
+                        diff.unshift({ type: 'del', content: oldLines[i - 1], status: 'accepted' });
+                        i--;
+                    }
+                }
+                return diff;
+            };
+
+            const execute = async () => {
+                if (config.clear_logs_on_execute) setLogs(["⏳ Analyzing..."]);
+                else setLogs(p => ["⏳ Analyzing...", ...p]);
+
+                try {
+                    // Step 1: Dry Run
+                    const r = await fetch(`${API}/api/execute`, {
+                        method: 'POST',
+                        body: JSON.stringify({ text: xml, dry_run: true })
+                    });
+                    if (!r.ok) throw new Error(`Server Error: ${r.status}`);
+                    const d = await r.json();
+
+                    // Check for file changes
+                    if (d.pending_changes && d.pending_changes.length > 0) {
+                        // PRE-COMPUTE DIFFS FOR STATEFULNESS
+                        const changesWithDiffs = d.pending_changes.map(c => {
+                            if (c.type === 'edit') {
+                                return { ...c, diff: computeDiff(c.original || "", c.replacement || "") };
+                            } else if (c.type === 'write') {
+                                return { ...c, diff: computeDiff(c.original || "", c.content) }; // Diff against original if exists
+                            } else if (c.type === 'delete') {
+                                return { ...c, diff: computeDiff(c.original || "", "") }; // Wait, delete usually doesn't have content in dry run response?
+                                // Actually for delete we might not have content. 
+                                // Simple workaround: delete is all deletions.
+                            }
+                            return c;
+                        });
+
+                        setPendingChanges(changesWithDiffs);
+                        setSelectedChangeIdx(0); // Reset selection
+                        // Also store commands to be queued after confirmation
+                        setCmdQueue(d.suggested_commands || []);
+                    } else {
+                        // No file changes, execute immediately (which just means handling commands here)
+                        // But we need to call with dry_run=false to actually get keys/backups if we wanted, 
+                        // OR just handle commands if that's all there is. 
+                        // Simpler: If no file changes, just confirm immediately essentially.
+                        confirmExecute(d.suggested_commands || []);
+                    }
+                } catch (e) {
+                    setLogs(p => [`❌ Error: ${e.message || "Network Failure"}`, ...p]);
+                }
+            };
+
+            const confirmExecute = async (cmdsOverride = null, approvedActions = null) => {
+                setPendingChanges([]); // Close modal
+                setContextMenu(null);
+                const cmdsToQueue = cmdsOverride || cmdQueue;
+
+                setLogs(p => ["🚀 Executing...", ...p]);
+
+                try {
+                    let finalActions = approvedActions;
+
+                    // RECONSTRUCT CONTENT BASED ON DIFF STATE
+                    if (finalActions) {
+                        finalActions = finalActions.map(a => {
+                            if (a.diff) {
+                                // Reconstruct replacement content
+                                // Rule:
+                                // ctx -> keep
+                                // add -> keep if status == accepted
+                                // del -> KEEP if status == rejected (i.e. we rejected the deletion)
+
+                                const newLines = [];
+                                a.diff.forEach(l => {
+                                    if (l.type === 'ctx') newLines.push(l.content);
+                                    else if (l.type === 'add' && l.status === 'accepted') newLines.push(l.content);
+                                    else if (l.type === 'del' && l.status === 'rejected') newLines.push(l.content);
+                                });
+
+                                if (a.type === 'write') return { ...a, content: newLines.join('\n') };
+                                if (a.type === 'edit') return { ...a, replacement: newLines.join('\n') };
+                                if (a.type === 'delete' && newLines.length > 0) { // If deletion was rejected, it becomes an edit or no-op
+                                    return { ...a, type: 'edit', replacement: newLines.join('\n') };
+                                }
+                                if (a.type === 'delete' && newLines.length === 0) { // If deletion was accepted, no content
+                                    return a;
+                                }
+                            }
+                            return a;
+                        }).filter(a => !(a.type === 'delete' && a.diff && a.diff.every(l => l.type === 'del' && l.status === 'rejected'))); // Filter out deletes that were fully rejected
+                    }
+
+                    const body = { text: xml, dry_run: false };
+                    if (finalActions) body.actions = finalActions;
+
+                    const r = await fetch(`${API}/api/execute`, {
+                        method: 'POST',
+                        body: JSON.stringify(body)
+                    });
+                    const d = await r.json();
+                    setLogs(p => [...(d.logs || []), ...p]);
+
+                    // Queue Commands
+                    if (cmdsToQueue.length > 0) {
+                        setCmdQueue(cmdsToQueue);
+                        showToast(`${cmdsToQueue.length} Commands Queued`);
+                    }
+
+                    fetchFiles();
+                } catch (e) {
+                    setLogs(p => [`❌ Execute Error: ${e.message}`, ...p]);
+                }
+            };
+
+            const copyCmd = (cmd) => {
+                navigator.clipboard.writeText(cmd);
+                showToast("Copied to Clipboard");
+            };
+
+            const removeCmd = (idx) => {
+                setCmdQueue(p => p.filter((_, i) => i !== idx));
+            };
+
+            const gitAction = (act, msg = null) => {
+                setStatus(`Git: ${act}...`);
+                fetch(`${API}/api/git/action`, { method: 'POST', body: JSON.stringify({ action: act, message: msg }) })
+                    .then(r => r.json())
+                    .then(() => { fetchGit(); setStatus("Action Complete"); });
+            };
+
+            const updateConfig = (key, val) => {
+                const newConf = { ...config, [key]: val };
+                setConfig(newConf);
+                fetch(`${API}/api/config`, { method: 'POST', body: JSON.stringify(newConf) });
+            };
+
+            if (!config) return <div className="h-screen flex items-center justify-center text-[var(--text-muted)]">Connecting to Tejas GPT II...</div>;
+
+
+
+
+            const gitInitReal = () => fetch(`${API}/api/git/init`, { method: 'POST' }).then(fetchGit);
+            const gitClone = (url) => fetch(`${API}/api/git/clone`, { method: 'POST', body: JSON.stringify({ url }) }).then(fetchGit);
+            const gitRemote = (url) => fetch(`${API}/api/git/remote`, { method: 'POST', body: JSON.stringify({ url }) }).then(fetchGit);
+
+            const connectProvider = (type, token, name, baseUrl) => {
+                setStatus("Connecting...");
+                fetch(`${API}/api/git/connect`, { method: 'POST', body: JSON.stringify({ type, token, name, baseUrl }) })
+                    .then(r => r.json())
+                    .then(d => {
+                        if (d.success) {
+                            setProviders(d.providers);
+                            setShowConnectModal(false);
+                            setStatus("Connected");
+                        } else {
+                            alert("Error: " + d.error);
+                            setStatus("Error");
+                        }
+                    });
+            };
+
+            const disconnectProvider = (id) => {
+                if (!confirm("Disconnect this provider?")) return;
+                fetch(`${API}/api/git/disconnect`, { method: 'POST', body: JSON.stringify({ id }) })
+                    .then(r => r.json())
+                    .then(d => setProviders(d.providers));
+            };
+
+            const publishRepo = (pid, name, priv) => {
+                setStatus("Publishing...");
+                fetch(`${API}/api/git/publish`, { method: 'POST', body: JSON.stringify({ providerId: pid, name, private: priv }) })
+                    .then(r => r.json())
+                    .then(d => {
+                        if (d.success) {
+                            setShowPublishModal(false);
+                            setStatus("Published!");
+                            fetchGit();
+                            alert("Repository Published Successfully!");
+                        } else {
+                            alert("Publish Failed: " + d.error);
+                            setStatus("Failed");
+                        }
+                    });
+            };
+
+            return (
+                <div className="flex h-screen text-sm relative">
+                    {toast && <Toast msg={toast} onClose={() => setToast(null)} />}
+
+                    <Tether
+                        show={tetherActive}
+                        step={tetherStep}
+                        totalSteps={tetherSteps.length}
+                        message={tetherSteps[tetherStep]?.msg}
+                        targetId={tetherSteps[tetherStep]?.target}
+                        onNext={nextTether}
+                        onSkip={finishTether}
+                    />
+
+                    {/* CONFIRMATION MODAL */}
+                    {/* CONFIRMATION / DIFF UI */}
+                    {pendingChanges.length > 0 && (
+                        config?.advanced_mode ? (
+                            <div className="fixed inset-0 z-[100] bg-[var(--bg)] flex flex-col animate-in fade-in duration-200">
+                                {/* Header */}
+                                <div className="h-14 border-b border-[var(--border)] flex items-center justify-between px-6 bg-[var(--panel)]">
+                                    <div className="flex items-center gap-4">
+                                        <div className="font-bold text-[var(--accent)] text-xs tracking-widest uppercase">Advanced Code Review</div>
+                                        <div className="px-2 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--border)] text-xs text-[var(--text-muted)]">
+                                            {pendingChanges.filter(c => c.approved !== false).length} / {pendingChanges.length} Approved
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-3">
+                                        <button onClick={() => setPendingChanges([])} className="px-4 py-2 text-xs font-bold text-[var(--text-muted)] hover:text-red-500 transition-colors">CANCEL</button>
+                                        <button onClick={() => confirmExecute(null, pendingChanges.filter(c => c.approved !== false))}
+                                            className="px-6 py-2 text-xs font-bold bg-[var(--accent)] text-white rounded shadow-lg hover:opacity-90">
+                                            APPLY CHANGES
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Main Content Split */}
+                                <div className="flex-1 flex min-h-0">
+                                    {/* Sidebar: File List */}
+                                    <div className="w-64 border-r border-[var(--border)] bg-[var(--panel)] flex flex-col">
+                                        <div className="p-3 border-b border-[var(--border)]">
+                                            <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer select-none">
+                                                <input type="checkbox" className="custom-checkbox"
+                                                    checked={pendingChanges.every(c => c.approved !== false)}
+                                                    onChange={(e) => {
+                                                        const val = e.target.checked;
+                                                        setPendingChanges(p => p.map(x => ({ ...x, approved: val })));
+                                                    }}
+                                                /> Select All
+                                            </label>
+                                        </div>
+                                        <div className="flex-1 overflow-y-auto">
+                                            {pendingChanges.map((c, i) => (
+                                                <div key={i} onClick={() => setSelectedChangeIdx(i)}
+                                                    className={`border-b border-[var(--border)] px-4 py-3 cursor-pointer group hover:bg-[var(--hover-bg)] transition-colors ${selectedChangeIdx === i ? 'bg-[var(--hover-bg)] border-l-2 border-l-[var(--accent)]' : 'border-l-2 border-l-transparent'}`}>
+                                                    <div className="flex items-center gap-2 mb-1">
+                                                        <input type="checkbox" className="custom-checkbox"
+                                                            checked={c.approved !== false}
+                                                            onChange={(e) => {
+                                                                e.stopPropagation();
+                                                                const newP = [...pendingChanges];
+                                                                newP[i].approved = !(newP[i].approved !== false);
+                                                                setPendingChanges(newP);
+                                                            }}
+                                                        />
+                                                        <span className={`text-[10px] font-bold uppercase ${c.type === 'write' ? 'text-green-500' : c.type === 'edit' ? 'text-blue-500' : 'text-red-500'}`}>{c.type}</span>
+                                                    </div>
+                                                    <div className={`text-xs font-mono truncate ${c.approved === false ? 'opacity-50 line-through' : 'text-[var(--text-main)]'}`}>
+                                                        {c.path}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Diff Area */}
+                                    <div className="flex-1 flex flex-col bg-[var(--input-bg)] overflow-hidden relative" onClick={() => setContextMenu(null)}>
+                                        {/* File Header */}
+                                        <div className="h-10 border-b border-[var(--border)] flex items-center px-4 bg-[var(--bg)]">
+                                            <span className="font-mono text-xs text-[var(--text-main)]">
+                                                {pendingChanges[selectedChangeIdx]?.path}
+                                            </span>
+                                        </div>
+
+                                        {/* Diff Viewer */}
+                                        <div className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed">
+                                            {(() => {
+                                                const change = pendingChanges[selectedChangeIdx];
+                                                if (!change) return null;
+
+                                                if (change.type === 'delete' && !change.diff) {
+                                                    return <div className="text-red-400">File will be deleted.</div>;
+                                                }
+
+                                                const diff = change.diff || [];
+
+                                                return diff.map((l, idx) => {
+                                                    // Visual styling based on status
+                                                    // Accepted Add: Green
+                                                    // Rejected Add: Strikethrough/Grey
+                                                    // Accepted Del: Red
+                                                    // Rejected Del: Strikethrough/Grey (or looks like context?) -> User said "color for removed is red". 
+                                                    // If I reject a removal, I am "keeping" it. So it should arguably look like context or "restored". 
+                                                    // Let's go with Strikethrough Red -> "Not deleted"
+
+                                                    let bgClass = '';
+                                                    let textClass = '';
+                                                    let decorClass = '';
+
+                                                    if (l.type === 'add') {
+                                                        if (l.status === 'accepted') { bgClass = 'bg-green-500/10'; textClass = 'text-green-400'; }
+                                                        else { bgClass = 'bg-gray-500/5'; textClass = 'text-[var(--text-muted)] opacity-50'; decorClass = 'line-through'; }
+                                                    } else if (l.type === 'del') {
+                                                        if (l.status === 'accepted') { bgClass = 'bg-red-500/10'; textClass = 'text-red-400'; }
+                                                        else { bgClass = 'bg-gray-500/5'; textClass = 'text-[var(--text-muted)] opacity-50'; decorClass = 'line-through'; }
+                                                    } else {
+                                                        textClass = 'text-[var(--text-muted)]';
+                                                    }
+
+                                                    return (
+                                                        <div key={idx}
+                                                            className={`flex ${bgClass} cursor-pointer hover:brightness-110`}
+                                                            onContextMenu={(e) => {
+                                                                if (l.type === 'ctx') return;
+                                                                e.preventDefault();
+                                                                setContextMenu({ x: e.clientX, y: e.clientY, fileIdx: selectedChangeIdx, lineIdx: idx, type: l.type, status: l.status });
+                                                            }}
+                                                            onClick={(e) => {
+                                                                if (l.type === 'ctx') return;
+                                                                // Easiest is to just toggle on click too, or show menu?
+                                                                // User asked for "using either click... asks if you want to include it". 
+                                                                // So click -> Show Menu.
+                                                                e.stopPropagation();
+                                                                setContextMenu({ x: e.clientX, y: e.clientY, fileIdx: selectedChangeIdx, lineIdx: idx, type: l.type, status: l.status });
+                                                            }}
+                                                        >
+                                                            <div className={`w-8 shrink-0 text-right pr-3 select-none ${textClass} ${decorClass}`}>
+                                                                {l.type === 'add' ? '+' : l.type === 'del' ? '-' : ''}
+                                                            </div>
+                                                            <div className={`whitespace-pre-wrap ${textClass} ${decorClass}`}>
+                                                                {l.content || " "}
+                                                            </div>
+                                                        </div>
+                                                    )
+                                                });
+                                            })()}
+                                        </div>
+
+                                        {/* CONTEXT MENU */}
+                                        {contextMenu && (
+                                            <div className="fixed z-50" style={{ top: contextMenu.y, left: contextMenu.x }}>
+                                                <div className="bg-[var(--panel)] border border-[var(--border)] rounded-lg shadow-2xl p-3 flex flex-col gap-2 w-48 animate-in fade-in zoom-in-95 duration-100">
+                                                    <div className="text-xs font-bold text-[var(--text-main)] mb-1">
+                                                        {contextMenu.type === 'add' ? "Addition" : "Deletion"}
+                                                    </div>
+                                                    <button className={`flex items-center gap-2 px-3 py-2 rounded text-xs font-bold transition-colors ${contextMenu.status === 'accepted' ? 'bg-[var(--accent)] text-white' : 'hover:bg-[var(--hover-bg)] text-[var(--text-muted)]'}`}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            const newP = [...pendingChanges];
+                                                            newP[contextMenu.fileIdx].diff[contextMenu.lineIdx].status = 'accepted';
+                                                            setPendingChanges(newP);
+                                                            setContextMenu(null);
+                                                        }}>
+                                                        <Icon n="check" s={14} /> Accept
+                                                    </button>
+                                                    <button className={`flex items-center gap-2 px-3 py-2 rounded text-xs font-bold transition-colors ${contextMenu.status === 'rejected' ? 'bg-red-500 text-white' : 'hover:bg-[var(--hover-bg)] text-[var(--text-muted)]'}`}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            const newP = [...pendingChanges];
+                                                            newP[contextMenu.fileIdx].diff[contextMenu.lineIdx].status = 'rejected';
+                                                            setPendingChanges(newP);
+                                                            setContextMenu(null);
+                                                        }}>
+                                                        <Icon n="x" s={14} /> Reject
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <Modal show={true} title="Review Changes" onClose={() => setPendingChanges([])}>
+                                <div className="space-y-4">
+                                    <p className="text-sm text-[var(--text-muted)]">The AI is requesting to modify the following files:</p>
+                                    <div className="max-h-60 overflow-y-auto space-y-2 border border-[var(--border)] rounded p-2 bg-[var(--input-bg)]">
+                                        {pendingChanges.map((c, i) => (
+                                            <div key={i} className="flex items-center gap-2 text-xs font-mono">
+                                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${c.type === 'write' ? 'bg-green-500/20 text-green-500' : c.type === 'edit' ? 'bg-blue-500/20 text-blue-500' : 'bg-red-500/20 text-red-500'}`}>{c.type}</span>
+                                                <span className="truncate flex-1" title={c.path}>{c.path}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="flex justify-end gap-3 pt-2">
+                                        <button onClick={() => setPendingChanges([])} className="px-4 py-2 text-xs font-bold border border-[var(--border)] rounded hover:bg-[var(--hover-bg)] text-[var(--text-muted)]">CANCEL</button>
+                                        <button onClick={() => confirmExecute()} className="px-4 py-2 text-xs font-bold bg-[var(--accent)] text-white rounded hover:opacity-90 shadow-lg">CONFIRM & EXECUTE</button>
+                                    </div>
+                                </div>
+                            </Modal>
+                        )
+                    )}
+
+                    {/* COMMAND QUEUE OVERLAY */}
+                    {cmdQueue.length > 0 && (
+                        <div className="fixed bottom-6 right-6 z-40 bg-[var(--panel)] border border-[var(--border)] rounded-xl shadow-2xl w-80 overflow-hidden animate-in slide-in-from-right duration-300">
+                            <div className="bg-[var(--bg)]/50 px-4 py-2 border-b border-[var(--border)] flex justify-between items-center">
+                                <h3 className="text-xs font-bold text-[var(--accent)] flex items-center gap-2"><Icon n="terminal-square" s={14} /> Command Queue ({cmdQueue.length})</h3>
+                                <button onClick={() => setCmdQueue([])} className="hover:text-red-500"><Icon n="x" s={14} /></button>
+                            </div>
+                            <div className="p-2 space-y-2 max-h-64 overflow-y-auto">
+                                {cmdQueue.map((c, i) => (
+                                    <div key={i} className="group relative bg-[var(--input-bg)] p-2 rounded border border-[var(--border)] hover:border-[var(--accent)] transition-colors">
+                                        <div className="text-[10px] text-[var(--text-muted)] font-bold mb-1">{c.target ? `Target: ${c.target}` : 'Target: Terminal'}</div>
+                                        <div className="font-mono text-xs overflow-x-auto whitespace-pre-wrap mb-6">{c.cmd}</div>
+                                        <div className="absolute  bottom-2 right-2 flex gap-2">
+                                            <button onClick={() => copyCmd(c.cmd)} className="text-[10px] bg-[var(--accent)] text-white px-2 py-0.5 rounded hover:opacity-80">Copy</button>
+                                            <button onClick={() => removeCmd(i)} className="text-[10px] bg-[var(--hover-bg)] text-[var(--text-muted)] hover:text-red-400 px-2 py-0.5 rounded">Dismiss</button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} transition-all duration-300 flex flex-col items-start py-6 gap-2 border-r border-[var(--border)] bg-[var(--panel)] z-10 overflow-hidden shrink-0`}>
+                        <div className="w-full px-4 mb-4 flex items-center justify-between">
+                            {!sidebarCollapsed && <span className="font-bold text-[var(--accent)] tracking-widest text-xs">TEJAS</span>}
+                            <button onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className="p-1 hover:text-[var(--accent)] text-[var(--text-muted)] transition-colors">
+                                <Icon n={sidebarCollapsed ? "chevrons-right" : "chevrons-left"} s={16} />
+                            </button>
+                        </div>
+
+                        {['editor', 'files', 'git', 'terminal', 'backups', 'settings'].map(t => (
+                            <button key={t} id={`nav-${t}`} onClick={() => { setTab(t); if (t === 'git') fetchGit(); if (t === 'backups') fetchBackups(); }}
+                                className={`w-full px-4 py-3 flex items-center gap-3 transition-colors ${tab === t ? 'border-r-2 border-[var(--accent)] bg-[var(--bg)] text-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--hover-bg)]'}`}>
+                                <Icon n={t === 'editor' ? 'zap' : t === 'files' ? 'folder-kanban' : t === 'git' ? 'git-branch' : t === 'terminal' ? 'terminal-square' : t === 'backups' ? 'history' : 'settings'} s={20} />
+                                {!sidebarCollapsed && <span className="text-xs font-bold uppercase tracking-wide">{t}</span>}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* CONTENT */}
+                    <div className="flex-1 flex flex-col min-w-0">
+                        <header className="h-14 border-b border-[var(--border)] flex items-center px-6 justify-between bg-[var(--bg)]">
+                            <div className="flex items-center gap-4">
+                                <h2 className="font-bold uppercase tracking-widest text-[var(--text-muted)] text-xs">{tab}</h2>
+                                {status && <span className="text-xs text-[var(--accent)] animate-pulse font-mono">[{status}]</span>}
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <button onClick={() => fetch(`${API}/api/browse_cwd`, { method: 'POST' }).then(r => r.json()).then(d => { if (d.success) { setConfig(p => ({ ...p, cwd: d.cwd })); fetchFiles(); } })}
+                                    className="p-1.5 hover:bg-[var(--hover-bg)] rounded text-[var(--text-muted)] hover:text-[var(--text-main)]">
+                                    <Icon n="folder-search" s={16} />
+                                </button>
+                                <span className="text-[11px] font-mono text-[var(--text-muted)] truncate max-w-xs">{config.cwd}</span>
+                            </div>
+                        </header>
+
+                        <main className="flex-1 overflow-hidden relative flex flex-col min-h-0">
+                            {showProviderChoiceModal && (
+                                <Modal show={true} title="Select Provider" onClose={() => setShowProviderChoiceModal(false)}>
+                                    <div className="space-y-3 w-96">
+                                        <button onClick={() => { setConnectType('github'); setShowProviderChoiceModal(false); setShowConnectModal(true); }} className="w-full py-4 bg-[var(--bg)] hover:bg-[var(--active-item)] border border-[var(--border)] rounded-lg flex items-center justify-center gap-3 transition-all hover:scale-[1.02] shadow-sm">
+                                            <Icon n="github" s={20} /> <span className="font-bold">GitHub</span>
+                                        </button>
+                                        <button onClick={() => { setConnectType('gitlab'); setShowProviderChoiceModal(false); setShowConnectModal(true); }} className="w-full py-4 bg-[var(--bg)] hover:bg-[var(--active-item)] border border-[var(--border)] rounded-lg flex items-center justify-center gap-3 transition-all hover:scale-[1.02] shadow-sm">
+                                            <Icon n="gitlab" s={20} /> <span className="font-bold">GitLab</span>
+                                        </button>
+                                        <button onClick={() => { setConnectType('gitea'); setShowProviderChoiceModal(false); setShowConnectModal(true); }} className="w-full py-4 bg-[var(--bg)] hover:bg-[var(--active-item)] border border-[var(--border)] rounded-lg flex items-center justify-center gap-3 transition-all hover:scale-[1.02] shadow-sm">
+                                            <Icon n="git-merge" s={20} /> <span className="font-bold">Gitea</span>
+                                        </button>
+                                        <button onClick={() => { setConnectType('custom'); setShowProviderChoiceModal(false); setShowConnectModal(true); }} className="w-full py-4 bg-[var(--bg)] hover:bg-[var(--active-item)] border border-[var(--border)] rounded-lg flex items-center justify-center gap-3 transition-all hover:scale-[1.02] shadow-sm">
+                                            <Icon n="link" s={20} /> <span className="font-bold">Custom Provider</span>
+                                        </button>
+                                    </div>
+                                </Modal>
+                            )}
+
+                            {showConnectModal && (
+                                <Modal show={true} title={`Connect ${connectType}`} onClose={() => setShowConnectModal(false)}>
+                                    <div className="space-y-4 w-96">
+                                        {connectType === 'custom' && (
+                                            <>
+                                                <div>
+                                                    <label className="text-xs font-bold text-[var(--text-muted)]">Provider Name</label>
+                                                    <input id="pName" className="w-full bg-[var(--input-bg)] px-3 py-2 rounded border border-[var(--border)] text-xs mt-1" placeholder="e.g. My Gitea" />
+                                                </div>
+                                                <div>
+                                                    <label className="text-xs font-bold text-[var(--text-muted)]">Base URL</label>
+                                                    <input id="pUrl" className="w-full bg-[var(--input-bg)] px-3 py-2 rounded border border-[var(--border)] text-xs mt-1" placeholder="https://git.example.com" />
+                                                </div>
+                                            </>
+                                        )}
+                                        <div>
+                                            <label className="text-xs font-bold text-[var(--text-muted)]">Personal Access Token</label>
+                                            <input id="pToken" type="password" className="w-full bg-[var(--input-bg)] px-3 py-2 rounded border border-[var(--border)] text-xs mt-1" placeholder="ghp_..." />
+                                            {connectType === 'github' && <a href="https://github.com/settings/tokens/new?scopes=repo,read:user" target="_blank" className="text-[10px] text-[var(--accent)] hover:underline mt-1 block">Generate Token on GitHub</a>}
+                                            {connectType === 'gitlab' && <a href="https://gitlab.com/-/profile/personal_access_tokens" target="_blank" className="text-[10px] text-[var(--accent)] hover:underline mt-1 block">Generate Token on GitLab</a>}
+                                        </div>
+                                        <button onClick={() => {
+                                            const t = document.getElementById('pToken').value;
+                                            const n = document.getElementById('pName')?.value;
+                                            const u = document.getElementById('pUrl')?.value;
+                                            connectProvider(connectType, t, n, u);
+                                        }} className="w-full py-2 bg-[var(--accent)] text-white font-bold rounded text-xs hover:opacity-90">CONNECT</button>
+                                    </div>
+                                </Modal>
+                            )}
+
+                            {showPublishModal && (
+                                <Modal show={true} title="Publish Repository" onClose={() => setShowPublishModal(false)}>
+                                    <div className="space-y-4 w-96">
+                                        <div>
+                                            <label className="text-xs font-bold text-[var(--text-muted)]">Repository Name</label>
+                                            <input id="repoName" defaultValue={config.cwd.split(/[\\/]/).pop()} className="w-full bg-[var(--input-bg)] px-3 py-2 rounded border border-[var(--border)] text-xs mt-1" />
+                                        </div>
+                                        <div>
+                                            <label className="text-xs font-bold text-[var(--text-muted)]">Visibility</label>
+                                            <select id="repoPriv" className="w-full bg-[var(--input-bg)] px-3 py-2 rounded border border-[var(--border)] text-xs mt-1">
+                                                <option value="true">Private</option>
+                                                <option value="false">Public</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="text-xs font-bold text-[var(--text-muted)]">Provider</label>
+                                            <select id="repoProv" className="w-full bg-[var(--input-bg)] px-3 py-2 rounded border border-[var(--border)] text-xs mt-1">
+                                                {providers.map(p => <option key={p.id} value={p.id}>{p.name} ({p.type})</option>)}
+                                            </select>
+                                        </div>
+                                        <button onClick={() => {
+                                            publishRepo(
+                                                document.getElementById('repoProv').value,
+                                                document.getElementById('repoName').value,
+                                                document.getElementById('repoPriv').value === 'true'
+                                            );
+                                        }} className="w-full py-2 bg-[var(--accent)] text-white font-bold rounded text-xs hover:opacity-90">PUBLISH</button>
+                                    </div>
+                                </Modal>
+                            )}
+
+                            {tab === 'editor' && (
+                                <div className="flex-1 flex flex-col p-6 gap-4">
+                                    <textarea id="xml-input" value={xml} onChange={e => setXml(e.target.value)}
+                                        placeholder="Paste AI XML Response here..."
+                                        className="flex-1 bg-[var(--input-bg)] p-4 outline-none resize-none font-mono text-[var(--text-main)] border border-[var(--border)] rounded-lg focus:border-[var(--accent)] transition-colors" />
+
+                                    <div className="flex gap-4 h-64 shrink-0">
+                                        <div className="flex-1 glass rounded-lg flex flex-col bg-[var(--input-bg)] overflow-hidden">
+                                            <div className="flex justify-between items-center px-3 py-2 border-b border-[var(--border)] bg-[var(--panel)]">
+                                                <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Execution Logs</span>
+                                                <button onClick={() => setLogs([])} className="text-[var(--text-muted)] hover:text-red-500 transition-colors p-1" title="Clear Logs">
+                                                    <Icon n="trash-2" s={14} />
+                                                </button>
+                                            </div>
+
+                                            <div className="flex-1 overflow-y-auto p-3 font-mono text-xs">
+                                                {logs.length === 0 && <span className="text-[var(--text-muted)] opacity-50 italic">Waiting for input...</span>}
+                                                {logs.map((l, i) => <div key={i} className="mb-1 text-[var(--text-muted)] border-l-2 border-[var(--border)] pl-2 break-all">{l}</div>)}
+                                            </div>
+                                        </div>
+
+                                        <button id="execute-btn" onClick={execute} className="w-36 bg-[var(--accent)] hover:opacity-90 text-white font-bold rounded-lg shadow-lg btn-hover flex flex-col items-center justify-center gap-1">
+                                            <Icon n="play" s={20} />
+                                            <span>EXECUTE</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {tab === 'files' && (
+                                <div className="flex-1 flex flex-col p-6">
+                                    <div className="flex justify-between mb-4 gap-2 items-center">
+                                        <div className="relative flex-1">
+                                            <Icon n="search" s={14} c="absolute left-3 top-2.5 text-[var(--text-muted)]" />
+                                            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Filter file tree..."
+                                                className="w-full bg-[var(--input-bg)] pl-9 pr-4 py-2 rounded-lg border border-[var(--border)] outline-none text-[var(--text-main)] focus:border-[var(--accent)]" />
+                                        </div>
+
+                                        <button onClick={handleRefresh}
+                                            className="p-2 bg-[var(--panel)] border border-[var(--border)] rounded-lg text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] btn-hover"
+                                            title="Refresh File Tree">
+                                            <Icon n="refresh-cw" s={16} c={refreshing ? "animate-spin" : ""} />
+                                        </button>
+
+                                        <button id="copy-prompt-btn" onClick={copyContext} className="px-5 py-2 bg-[var(--panel)] text-[var(--accent)] border border-[var(--border)] rounded-lg text-xs font-bold hover:bg-[var(--hover-bg)] btn-hover flex items-center gap-2">
+                                            <Icon n="copy" s={14} />
+                                            COPY PROMPT ({selected.size})
+                                        </button>
+                                    </div>
+                                    <div className="flex-1 overflow-y-auto glass rounded-lg p-2 bg-[var(--panel)]">
+                                        {files.filter(n => !search || n.name.toLowerCase().includes(search.toLowerCase())).map(n => (
+                                            <FileNode key={n.path} node={n} selected={selected} toggleSelect={toggleSelect} />
+                                        ))}
+                                        {files.length === 0 && <div className="p-4 text-center text-[var(--text-muted)]">Empty directory</div>}
+                                    </div>
+                                </div>
+                            )}
+
+                            {tab === 'git' && (
+                                <div className="flex-1 flex p-6 gap-6 relative">
+
+                                    {providers.length === 0 && (
+                                        <div className="absolute inset-0 z-10 bg-[var(--bg)] flex flex-col items-center justify-center gap-6">
+                                            <div className="text-center space-y-2">
+                                                <div className="w-16 h-16 rounded-full bg-[var(--panel)] border border-[var(--border)] flex items-center justify-center mx-auto mb-4 animate-in zoom-in duration-300">
+                                                    <Icon n="git-merge" s={32} c="text-[var(--accent)]" />
+                                                </div>
+                                                <h1 className="text-2xl font-bold">Streamline your Git Flow</h1>
+                                                <p className="text-[var(--text-muted)] max-w-md mx-auto">Connect your preferred Git provider to easily create, push, and manage your repositories directly from Tejas GPT II.</p>
+                                            </div>
+                                            <button onClick={() => setShowProviderChoiceModal(true)} className="px-6 py-3 rounded-xl bg-[var(--accent)] text-white font-bold shadow-lg shadow-[var(--accent)]/20 hover:scale-105 transition-transform flex items-center gap-2 justify-center">
+                                                <Icon n="plus" s={18} /> Connect Provider
+                                            </button>
+                                            <p className="text-[10px] text-[var(--text-muted)]">You can manage these later in Settings.</p>
+                                        </div>
+                                    )}
+
+                                    {/* Main Git UI (Only hidden if no providers? No, can use local git without providers. But User wants streamlined launch.) */}
+                                    {/* Actually, if no providers linked, we show the splash. If they want local only, they can maybe skip? Or we just force them to see splash once? */}
+                                    {/* Let's show existing UI BEHIND splash if providers = 0, effectively blocking it. */}
+
+                                    {(gitState.status.includes("not a git repository") || gitState.status.includes("fatal")) ? (
+                                        <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-muted)] gap-6">
+                                            {/* ... existing empty repo state ... */}
+                                            <div className="text-center">
+                                                <Icon n="git-branch" s={48} c="mb-2 mx-auto opacity-20" />
+                                                <h3 className="text-xl font-bold text-[var(--text-main)]">No Repository Found</h3>
+                                                <p className="text-sm opacity-60">Initialize a new repository or clone an existing one.</p>
+                                            </div>
+                                            <div className="flex gap-4">
+                                                <button onClick={gitInitReal} className="px-6 py-2 bg-[var(--panel)] border border-[var(--border)] rounded-lg hover:border-[var(--accent)] hover:text-[var(--accent)] transition-all font-bold">
+                                                    Initialize Repository
+                                                </button>
+                                                {/* Clone Dropdown */}
+                                                <div className="relative group">
+                                                    <button className="px-6 py-2 bg-[var(--accent)] text-white rounded-lg font-bold shadow-lg hover:opacity-90">Clone Repository</button>
+                                                    <div className="absolute top-full mt-2 w-72 bg-[var(--panel)] border border-[var(--border)] p-3 rounded-lg shadow-xl hidden group-hover:block z-20">
+                                                        <input id="cloneUrl" placeholder="https://github.com/..." className="w-full bg-[var(--input-bg)] px-2 py-1.5 text-xs rounded mb-2 border border-[var(--border)]" />
+                                                        <button onClick={() => gitClone(document.getElementById('cloneUrl').value)} className="w-full py-1.5 bg-[var(--accent)] text-white text-xs rounded font-bold">Clone Now</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div className="w-80 flex flex-col gap-4">
+                                                <div className="glass p-4 rounded-lg flex-1 flex flex-col bg-[var(--panel)]">
+                                                    <div className="flex justify-between items-center mb-2">
+                                                        <div className="text-xs font-bold text-[var(--text-muted)]">STATUS ({gitState.branch || 'HEAD'})</div>
+                                                        <button onClick={fetchGit} className="hover:text-[var(--accent)]"><Icon n="refresh-cw" s={14} /></button>
+                                                    </div>
+                                                    <pre className="flex-1 bg-[var(--input-bg)] p-3 rounded border border-[var(--border)] font-mono text-[10px] text-[var(--accent)] overflow-auto scrollbar-hide">{gitState.status || "Clean working directory"}</pre>
+                                                </div>
+                                                <div className="glass p-4 rounded-lg bg-[var(--panel)]">
+                                                    <div className="grid grid-cols-2 gap-2 mb-3">
+                                                        <button onClick={() => gitAction('fetch')} className="py-1.5 bg-[var(--input-bg)] border border-[var(--border)] rounded text-[10px] hover:border-[var(--text-muted)]">FETCH</button>
+                                                        <button onClick={() => gitAction('pull')} className="py-1.5 bg-[var(--input-bg)] border border-[var(--border)] rounded text-[10px] hover:border-[var(--text-muted)]">PULL</button>
+                                                        <button onClick={() => gitAction('push')} className="col-span-2 py-1.5 bg-[var(--accent)] text-white rounded text-[10px] font-bold">PUSH</button>
+                                                    </div>
+
+                                                    <div className="flex gap-2 mb-2">
+                                                        {gitState.branch && !gitState.log ? (
+                                                            // If we have a branch but no log? Wait, logic for "No Remote" is tricky solely from log. 
+                                                            // Let's rely on user intent. If they want to publish, they click "Publish".
+                                                            <button onClick={() => setShowPublishModal(true)} className="flex-1 py-1.5 bg-[#2da44e] text-white rounded text-[10px] font-bold flex items-center justify-center gap-2">
+                                                                <Icon n="upload-cloud" s={12} /> PUBLISH TO GIT
+                                                            </button>
+                                                        ) : (
+                                                            // Standard link
+                                                            <div className="flex gap-2 w-full">
+                                                                <input id="remoteUrl" placeholder="Remote URL..." className="flex-1 bg-[var(--input-bg)] px-2 py-1.5 rounded border border-[var(--border)] text-xs outline-none focus:border-[var(--accent)]" />
+                                                                <button onClick={() => gitRemote(document.getElementById('remoteUrl').value)} className="px-3 bg-[var(--input-bg)] border border-[var(--border)] hover:border-[var(--accent)] rounded text-[10px] font-bold">LINK</button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="flex gap-2">
+                                                        <input id="commit" placeholder="Commit message..." className="flex-1 bg-[var(--input-bg)] px-2 py-1.5 rounded border border-[var(--border)] text-xs outline-none focus:border-[var(--accent)]" />
+                                                        <button onClick={() => gitAction('commit', document.getElementById('commit').value)} className="px-3 bg-[var(--input-bg)] border border-[var(--border)] hover:bg-[var(--accent)] hover:text-white rounded text-[10px] font-bold transition-colors">OK</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="flex-1 glass p-4 rounded-lg flex flex-col bg-[var(--panel)]">
+                                                <div className="flex justify-between items-center mb-4">
+                                                    <div className="text-xs font-bold text-[var(--text-muted)]">COMMIT HISTORY</div>
+                                                    <button onClick={() => setShowPublishModal(true)} className="text-[var(--accent)] text-[10px] font-bold hover:underline">PUBLISH REPO</button>
+                                                </div>
+                                                <div className="flex-1 overflow-auto font-mono text-[11px] space-y-2">
+                                                    {gitState.log.split('\n').filter(x => x).map((l, i) => (
+                                                        <div key={i} className="flex gap-3 text-[var(--text-muted)] border-b border-[var(--border)] pb-1">
+                                                            <span className="text-[var(--accent)] font-bold">{l.split(' ')[0]}</span>
+                                                            <span>{l.substring(l.indexOf(' ') + 1)}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+
+                            {tab === 'terminal' && <TerminalManager theme={config.theme} />}
+
+                            {tab === 'backups' && (
+                                <div className="p-8 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    {backups.map(b => (
+                                        <div key={b.name} className="glass p-5 rounded-lg flex flex-col justify-between group bg-[var(--panel)] border border-[var(--border)] hover:border-[var(--accent)] transition-colors">
+                                            <div>
+                                                <div className="font-bold text-[var(--text-main)] mb-1 group-hover:text-[var(--accent)] transition-colors break-all">{b.name}</div>
+                                                <div className="text-xs text-[var(--text-muted)] mono">{new Date(b.time * 1000).toLocaleString()}</div>
+                                            </div>
+                                            <div className="flex gap-2 mt-4">
+                                                <button onClick={() => { setStatus("Restoring..."); fetch(`${API}/api/backups/restore`, { method: 'POST', body: JSON.stringify({ name: b.name }) }).then(() => setStatus("Restored!")); }}
+                                                    className="flex-1 py-1.5 bg-[var(--input-bg)] border border-[var(--border)] rounded text-xs hover:bg-[var(--accent)] hover:text-white transition-colors font-bold">
+                                                    RESTORE
+                                                </button>
+                                                <button onClick={() => { if (confirm("Delete backup?")) fetch(`${API}/api/backups/${b.name}`, { method: 'DELETE' }).then(fetchBackups); }}
+                                                    className="px-3 py-1.5 bg-red-500/10 border border-red-500/20 text-red-500 rounded text-xs hover:bg-red-500 hover:text-white transition-colors">
+                                                    <Icon n="trash-2" s={14} />
+                                                </button>
+                                                <button onClick={() => {
+                                                    const newName = prompt("Rename backup to:", b.name);
+                                                    if (newName && newName !== b.name) {
+                                                        fetch(`${API}/api/backups/rename`, { method: 'POST', body: JSON.stringify({ oldName: b.name, newName }) })
+                                                            .then(r => r.json())
+                                                            .then(d => { if (d.success) fetchBackups(); else alert(d.error); });
+                                                    }
+                                                }}
+                                                    className="px-3 py-1.5 bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-muted)] rounded text-xs hover:text-[var(--text-main)] transition-colors" title="Rename">
+                                                    <Icon n="edit-2" s={14} />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {backups.length === 0 && <div className="text-[var(--text-muted)] col-span-3 text-center py-10">No backups found.</div>}
+                                </div>
+                            )}
+
+                            {tab === 'settings' && (
+                                <div className="p-8 w-full max-w-5xl mx-auto space-y-6 overflow-y-auto">
+                                    {/* AI Safety */}
+                                    <div className="glass p-6 rounded-lg bg-[var(--panel)] flex items-center justify-between border-l-4 border-l-[var(--accent)]">
+                                        <div>
+                                            <div className="font-bold text-[var(--text-main)] flex items-center gap-2">
+                                                <Icon n="shield-alert" s={18} />
+                                                Safe Terminal Mode
+                                            </div>
+                                            <div className="text-xs text-[var(--text-muted)]">Require manual approval for AI-generated terminal commands</div>
+                                        </div>
+                                        <div onClick={() => updateConfig('require_terminal_approval', !config.require_terminal_approval)}
+                                            className={`w-12 h-6 rounded-full cursor-pointer transition-colors relative ${config.require_terminal_approval ? 'bg-[var(--accent)]' : 'bg-[var(--border)]'}`}>
+                                            <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${config.require_terminal_approval ? 'left-7' : 'left-1'}`}></div>
+                                        </div>
+                                    </div>
+
+                                    {/* Advanced Code Review */}
+                                    <div className="glass p-6 rounded-lg bg-[var(--panel)] border-l-4 border-yellow-500/50">
+                                        <div className="flex items-center justify-between mb-4">
+                                            <div>
+                                                <div className="font-bold text-[var(--text-main)] flex items-center gap-2">
+                                                    <Icon n="eye" s={18} />
+                                                    Advanced Code Review
+                                                </div>
+                                                <div className="text-xs text-[var(--text-muted)]">Enable detailed diff views and selective approval for files (Enterprise/Pro)</div>
+                                            </div>
+                                            <div onClick={() => updateConfig('advanced_mode', !config.advanced_mode)}
+                                                className={`w-12 h-6 rounded-full cursor-pointer transition-colors relative ${config.advanced_mode ? 'bg-[var(--accent)]' : 'bg-[var(--border)]'}`}>
+                                                <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${config.advanced_mode ? 'left-7' : 'left-1'}`}></div>
+                                            </div>
+                                        </div>
+                                        <div className="text-[10px] text-yellow-500 bg-yellow-500/10 p-2 rounded border border-yellow-500/20">
+                                            ⚠️ This is a feature meant for Enterprise and Pro Developers. If you are a normal user, the normal mode is sufficient.
+                                        </div>
+
+                                        {/* Heavy UI Mode */}
+                                        <div className="glass p-6 rounded-lg bg-[var(--panel)] border-l-4 border-emerald-500/50">
+                                            <div className="flex items-center justify-between mb-4">
+                                                <div>
+                                                    <div className="font-bold text-[var(--text-main)] flex items-center gap-2">
+                                                        <Icon n="sparkles" s={18} />
+                                                        Heavy UI Mode
+                                                    </div>
+                                                    <div className="text-xs text-[var(--text-muted)]">Recommended for users who have professional experience and want to calm their eyes after long work with development (Requires Relaunch)</div>
+                                                </div>
+                                                <div onClick={() => updateConfig('clean_mode', !config.clean_mode)}
+                                                    className={`w-12 h-6 rounded-full cursor-pointer transition-colors relative ${config.clean_mode ? 'bg-[var(--accent)]' : 'bg-[var(--border)]'}`}>
+                                                    <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${config.clean_mode ? 'left-7' : 'left-1'}`}></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Appearance */}
+                                    <div className="glass p-6 rounded-lg bg-[var(--panel)]">
+                                        <h3 className="text-sm font-bold mb-4 text-[var(--text-muted)] uppercase tracking-wider">Appearance</h3>
+                                        <div className="flex gap-4">
+                                            <button onClick={() => updateConfig('theme', 'dark')} className={`flex-1 p-4 rounded border ${config.theme === 'dark' ? 'border-[var(--accent)] bg-[var(--input-bg)]' : 'border-[var(--border)] opacity-60'}`}>
+                                                <div className="font-bold mb-1">Dark Mode</div>
+                                                <div className="text-xs text-[var(--text-muted)]">Default high contrast dark theme</div>
+                                            </button>
+                                            <button onClick={() => updateConfig('theme', 'light')} className={`flex-1 p-4 rounded border ${config.theme === 'light' ? 'border-[var(--accent)] bg-zinc-100 text-black' : 'border-[var(--border)] opacity-60'}`}>
+                                                <div className="font-bold mb-1">Light Mode</div>
+                                                <div className="text-xs text-[var(--text-muted)]">Clean bright theme</div>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Notifications (Mock) */}
+                                    <div className="glass p-6 rounded-lg bg-[var(--panel)] flex items-center justify-between">
+                                        <div>
+                                            <div className="font-bold text-[var(--text-main)]">Desktop Notifications</div>
+                                            <div className="text-xs text-[var(--text-muted)]">Enable toast notifications for actions</div>
+                                        </div>
+                                        <div className="w-12 h-6 rounded-full bg-[var(--accent)] relative cursor-pointer opacity-80">
+                                            <div className="absolute top-1 left-7 w-4 h-4 rounded-full bg-white shadow-sm"></div>
+                                        </div>
+                                    </div>
+
+                                    {/* Settings - Git Providers */}
+                                    <div className="glass p-6 rounded-lg bg-[var(--panel)]">
+                                        <h3 className="text-sm font-bold mb-4 text-[var(--text-muted)] uppercase tracking-wider">Git Providers</h3>
+                                        <div className="space-y-3">
+                                            {providers.map(p => (
+                                                <div key={p.id} className="flex items-center justify-between p-3 border border-[var(--border)] rounded bg-[var(--input-bg)]">
+                                                    <div className="flex items-center gap-3">
+                                                        <Icon n={p.type === 'github' ? 'github' : p.type === 'gitlab' ? 'gitlab' : 'globe'} s={16} />
+                                                        <div>
+                                                            <div className="font-bold text-xs">{p.name}</div>
+                                                            {p.baseUrl && <div className="text-[10px] text-[var(--text-muted)]">{p.baseUrl}</div>}
+                                                        </div>
+                                                    </div>
+                                                    <button onClick={() => disconnectProvider(p.id)} className="text-[var(--text-muted)] hover:text-red-500">
+                                                        <Icon n="trash-2" s={14} />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                            <button onClick={() => setShowProviderChoiceModal(true)} className="w-full py-2 border border-dashed border-[var(--border)] rounded text-[var(--text-muted)] text-xs hover:text-[var(--accent)] hover:border-[var(--accent)]">
+                                                + Add Provider
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* System */}
+                                    <div className="glass p-6 rounded-lg space-y-4 bg-[var(--panel)]">
+                                        <h3 className="text-sm font-bold text-[var(--text-muted)] uppercase tracking-wider">System</h3>
+                                        <div className="flex gap-4">
+                                            <button onClick={() => fetch('/api/system/open_folder', { method: 'POST' })} className="flex-1 py-3 bg-[var(--input-bg)] border border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--accent)] rounded font-bold transition-all flex items-center justify-center gap-2">
+                                                <Icon n="folder-open" s={16} /> OPEN DATA FOLDER
+                                            </button>
+                                            <button onClick={() => fetch(`${API}/api/config`, { method: 'POST', body: JSON.stringify(config) }).then(() => setStatus("Saved"))} className="flex-1 py-3 bg-[var(--accent)] text-white rounded font-bold hover:opacity-90 shadow-lg flex items-center justify-center gap-2">
+                                                <Icon n="save" s={16} /> SAVE CONFIG
+                                            </button>
+                                            <button onClick={() => { setTetherStep(0); setTetherActive(true); }} className="flex-1 py-3 bg-[var(--input-bg)] border border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--accent)] rounded font-bold transition-all flex items-center justify-center gap-2">
+                                                <Icon n="play-circle" s={16} /> REPLAY ONBOARDING
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* General */}
+                                    <div className="glass p-6 rounded-lg bg-[var(--panel)] flex items-center justify-between">
+                                        <div>
+                                            <div className="font-bold text-[var(--text-main)]">Auto-Clear Logs</div>
+                                            <div className="text-xs text-[var(--text-muted)]">Clear execution logs automatically before running new commands</div>
+                                        </div>
+                                        <div onClick={() => updateConfig('clear_logs_on_execute', !config.clear_logs_on_execute)}
+                                            className={`w-12 h-6 rounded-full cursor-pointer transition-colors relative ${config.clear_logs_on_execute ? 'bg-[var(--accent)]' : 'bg-[var(--border)]'}`}>
+                                            <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${config.clear_logs_on_execute ? 'left-7' : 'left-1'}`}></div>
+                                        </div>
+                                    </div>
+
+                                    <div className="glass p-6 rounded-lg space-y-4 bg-[var(--panel)]">
+                                        <div className="flex justify-between items-center">
+                                            <label className="text-sm font-bold text-[var(--text-main)]">System Prompt Template</label>
+                                        </div>
+                                        <textarea className="w-full h-80 bg-[var(--input-bg)] border border-[var(--border)] rounded p-4 text-xs mono text-[var(--text-main)] focus:border-[var(--accent)] outline-none"
+                                            value={config.system_prompt_template}
+                                            onChange={e => setConfig({ ...config, system_prompt_template: e.target.value })} />
+                                    </div>
+                                </div>
+                            )}
+                        </main>
+                    </div>
+                </div>
+            );
+        };
+
+
+        // --- CLEAN UI COMPONENTS ---
+
+                const CleanApp = () => {
+            const [tab, setTab] = useState('editor');
+            const [config, setConfig] = useState(null);
+            const [files, setFiles] = useState([]);
+            const [selected, setSelected] = useState(new Set());
+            const [xml, setXml] = useState("");
+            const [logs, setLogs] = useState([]);
+            const [backups, setBackups] = useState([]);
+            const [status, setStatus] = useState("");
+            const [gitState, setGitState] = useState({ status: '', log: '', branch: '' });
+            const [providers, setProviders] = useState([]);
+            const [pendingChanges, setPendingChanges] = useState([]);
+            const [selectedChangeIdx, setSelectedChangeIdx] = useState(0);
+            const [cmdQueue, setCmdQueue] = useState([]);
+            const [toast, setToast] = useState(null);
+
+            // Helpers
+            const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3000); };
+            const API_URL = "http://127.0.0.1:4141";
+
+            useEffect(() => {
+                fetch(`${API}/api/init`).then(r => r.json()).then(d => {
+                    setConfig(d.config);
+                    setProviders(d.providers || []);
+                    fetchFiles();
+                });
+                const interval = setInterval(fetchGit, 10000);
+                fetchGit();
+                fetchBackups();
+                return () => clearInterval(interval);
+            }, []);
+
+            const fetchFiles = async () => { const r = await fetch(`${API}/api/files`); setFiles(await r.json()); };
+            const fetchGit = () => fetch(`${API}/api/git/status`).then(r => r.json()).then(setGitState);
+            const fetchBackups = () => fetch(`${API}/api/backups`).then(r => r.json()).then(setBackups);
+            
+            const updateConfig = (key, val) => {
+                 const newConf = { ...config, [key]: val };
+                 setConfig(newConf);
+                 fetch(`${API}/api/config`, { method: 'POST', body: JSON.stringify(newConf) });
+            };
+
+            const toggleSelect = (node) => {
+                const newSet = new Set(selected);
+                const isSelected = newSet.has(node.path);
+                const process = (n, select) => {
+                    if (select) newSet.add(n.path);
+                    else newSet.delete(n.path);
+                    if (n.children) n.children.forEach(c => process(c, select));
+                };
+                if (node.type === 'folder') process(node, !isSelected);
+                else { if (isSelected) newSet.delete(node.path); else newSet.add(node.path); }
+                setSelected(newSet);
+            };
+
+            const computeDiff = (oldText, newText) => {
+                const diff = [];
+                if (!oldText) return newText.split('\n').map(l => ({ type: 'add', content: l, status: 'accepted' }));
+                if (!newText) return oldText.split('\n').map(l => ({ type: 'del', content: l, status: 'accepted' }));
+                const oldLines = oldText.split('\n');
+                const newLines = newText.split('\n');
+                const matrix = Array(oldLines.length + 1).fill(null).map(() => Array(newLines.length + 1).fill(0));
+                for (let i = 1; i <= oldLines.length; i++) {
+                    for (let j = 1; j <= newLines.length; j++) {
+                        if (oldLines[i - 1] === newLines[j - 1]) {
+                            matrix[i][j] = matrix[i - 1][j - 1] + 1;
+                        } else {
+                            matrix[i][j] = Math.max(matrix[i - 1][j], matrix[i][j - 1]);
+                        }
+                    }
+                }
+                let i = oldLines.length, j = newLines.length;
+                while (i > 0 || j > 0) {
+                    if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
+                        diff.unshift({ type: 'ctx', content: oldLines[i - 1], status: 'accepted' });
+                        i--; j--;
+                    } else if (j > 0 && (i === 0 || matrix[i][j - 1] >= matrix[i - 1][j])) {
+                        diff.unshift({ type: 'add', content: newLines[j - 1], status: 'accepted' });
+                        j--;
+                    } else {
+                        diff.unshift({ type: 'del', content: oldLines[i - 1], status: 'accepted' });
+                        i--;
+                    }
+                }
+                return diff;
+            };
+
+            const execute = async () => {
+                setLogs(p => ["⏳ Analyzing...", ...p]);
+                try {
+                    const r = await fetch(`${API}/api/execute`, { method: 'POST', body: JSON.stringify({ text: xml, dry_run: true }) });
+                    const d = await r.json();
+                    if (d.pending_changes && d.pending_changes.length > 0) {
+                        const changesWithDiffs = d.pending_changes.map(c => {
+                             if (c.type === 'edit') return { ...c, diff: computeDiff(c.original || "", c.replacement || "") };
+                             else if (c.type === 'write') return { ...c, diff: computeDiff(c.original || "", c.content) };
+                             else if (c.type === 'delete') return { ...c, diff: computeDiff(c.original || "", "") };
+                             return c;
+                        });
+                        setPendingChanges(changesWithDiffs);
+                        setSelectedChangeIdx(0);
+                        setCmdQueue(d.suggested_commands || []);
+                    } else {
+                        confirmExecute(d.suggested_commands || []);
+                    }
+                } catch (e) { setLogs(p => [`❌ Error: ${e.message}`, ...p]); }
+            };
+
+            const confirmExecute = async (cmdsOverride = null, approvedActions = null) => {
+                setPendingChanges([]); 
+                const cmdsToQueue = cmdsOverride || cmdQueue;
+                setLogs(p => ["🚀 Executing...", ...p]);
+                try {
+                    let finalActions = approvedActions;
+                    if (finalActions) {
+                        finalActions = finalActions.map(a => {
+                            if (a.diff) {
+                                const newLines = [];
+                                a.diff.forEach(l => {
+                                    if (l.type === 'ctx') newLines.push(l.content);
+                                    else if (l.type === 'add' && l.status === 'accepted') newLines.push(l.content);
+                                    else if (l.type === 'del' && l.status === 'rejected') newLines.push(l.content); 
+                                });
+                                if (a.type === 'write') return { ...a, content: newLines.join('\n') };
+                                if (a.type === 'edit') return { ...a, replacement: newLines.join('\n') };
+                                if (a.type === 'delete' && newLines.length > 0) return { ...a, type: 'edit', replacement: newLines.join('\n') };
+                                if (a.type === 'delete' && newLines.length === 0) return a;
+                            }
+                            return a;
+                        });
+                    }
+                    const body = { text: xml, dry_run: false };
+                    if (finalActions) body.actions = finalActions;
+                    const r = await fetch(`${API}/api/execute`, { method: 'POST', body: JSON.stringify(body) });
+                    const d = await r.json();
+                    setLogs(p => [...(d.logs || []), ...p]);
+                    if (cmdsToQueue.length > 0) { setCmdQueue(cmdsToQueue); showToast(`${cmdsToQueue.length} Commands Queued`); }
+                    fetchFiles();
+                    fetchBackups();
+                } catch (e) { setLogs(p => [`❌ Execute Error: ${e.message}`, ...p]); }
+            };
+
+            const runGit = async (cmd) => {
+                 setLogs(p => [`git ${cmd}...`, ...p]);
+                 await fetch(`${API}/api/git/action`, { method: 'POST', body: JSON.stringify({ action: cmd }) });
+                 fetchGit();
+            };
+
+            const restoreBackup = async (ts) => {
+                if(!confirm("Restore this backup?")) return;
+                await fetch(`${API}/api/backups/restore/${ts}`, { method: 'POST' });
+                showToast("Backup Restored");
+                fetchFiles();
+            };
+
+            const deleteBackup = async (ts) => {
+                await fetch(`${API}/api/backups/${ts}`, { method: 'DELETE' });
+                fetchBackups();
+            };
+            
+            if (!config) return <div className="h-screen flex items-center justify-center bg-[#050505] text-[#333] font-mono animate-pulse">HEAVY_UI_INIT / SYSTEM_CHECK</div>;
+
+            const { motion, AnimatePresence } = window.Motion;
+            const sidebarVar = { hidden: { x: -20, opacity: 0 }, visible: { x: 0, opacity: 1, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } } };
+            const contentVar = { hidden: { opacity: 0, y: 10, scale: 0.98 }, visible: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } } };
+
+            return (
+                <div className="h-screen w-screen bg-[#050505] text-[#e4e4e7] font-sans flex overflow-hidden p-3 gap-3 selection:bg-[#10b981] selection:text-black">
+                     <motion.div variants={sidebarVar} initial="hidden" animate="visible" className="w-64 flex flex-col gap-2 relative z-20">
+                          <div className="h-14 flex items-center px-4 justify-between border border-white/5 bg-[#0A0A0A]/60 rounded-xl backdrop-blur-md shadow-lg">
+                              <span className="font-bold tracking-[0.2em] text-[#10b981] text-[10px] uppercase">TEJAS PRIME</span>
+                              <div className="w-2 h-2 rounded-full bg-[#10b981] shadow-[0_0_10px_#10b981]"></div>
+                          </div>
+                          <div className="flex-1 border border-white/5 bg-[#0A0A0A]/60 rounded-xl backdrop-blur-md shadow-lg flex flex-col p-2 gap-1 overflow-y-auto">
+                               {['editor', 'files', 'git', 'terminal', 'backups', 'settings'].map(t => (
+                                   <button key={t} onClick={() => setTab(t)}
+                                        className={`group h-10 px-4 rounded-lg flex items-center gap-3 text-xs font-medium transition-all duration-300 relative overflow-hidden ${tab === t ? 'text-black' : 'text-[#71717a] hover:text-white'}`}>
+                                        {tab === t && <motion.div layoutId="nav-pill" className="absolute inset-0 bg-[#10b981] shadow-[0_0_20px_rgba(16,185,129,0.4)]" />}
+                                        <div className="relative z-10 flex items-center gap-3">
+                                            <Icon n={t === 'editor' ? 'zap' : t === 'files' ? 'layers' : t === 'git' ? 'git-branch' : t === 'terminal' ? 'terminal-square' : t === 'backups' ? 'archive' : 'sliders-horizontal'} s={16} />
+                                            <span className="uppercase tracking-widest text-[10px]">{t}</span>
+                                        </div>
+                                   </button>
+                               ))}
+                          </div>
+                          <div className="h-12 border border-white/5 bg-[#0A0A0A]/60 rounded-xl backdrop-blur-md shadow-lg flex items-center px-4 gap-3">
+                               <div className="w-6 h-6 rounded bg-gradient-to-br from-[#10b981] to-emerald-900 flex items-center justify-center text-[10px] font-bold text-white">T</div>
+                               <div className="flex-1 min-w-0">
+                                   <div className="text-[10px] font-bold text-white truncate">User Workspace</div>
+                                   <div className="text-[9px] text-[#71717a] font-mono truncate">{config.cwd}</div>
+                               </div>
+                          </div>
+                     </motion.div>
+                     
+                     <motion.div variants={contentVar} initial="hidden" animate="visible" className="flex-1 bg-[#0A0A0A]/80 border border-white/5 rounded-2xl backdrop-blur-3xl shadow-2xl relative overflow-hidden flex flex-col">
+                          <div className="h-14 border-b border-white/5 flex items-center px-6 justify-between bg-black/20">
+                                <div className="flex items-center gap-4">
+                                     <h2 className="text-xl font-bold tracking-tight text-white/90 capitalize">{tab}</h2>
+                                     {status && <span className="px-2 py-0.5 rounded-full bg-[#10b981]/10 border border-[#10b981]/20 text-[#10b981] text-[10px] font-mono animate-pulse">{status}</span>}
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <button onClick={() => updateConfig('clean_mode', false)} className="px-3 py-1.5 rounded-lg border border-white/5 bg-white/5 text-[10px] text-[#71717a] hover:text-white transition-colors">EXIT HEAVY UI</button>
+                                </div>
+                          </div>
+
+                          <div className="flex-1 relative overflow-hidden">
+                              <AnimatePresence mode="wait">
+                                  <motion.div key={tab} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.2 }} className="absolute inset-0 flex flex-col">
+                                      
+                                      {tab === 'editor' && (
+                                          <div className="flex-1 flex gap-4 p-6">
+                                              <div className="flex-1 flex flex-col gap-4 relative">
+                                                  <textarea value={xml} onChange={e => setXml(e.target.value)} 
+                                                      className="flex-1 bg-[#050505]/50 border border-white/10 rounded-xl p-6 font-mono text-sm text-[#e4e4e7] outline-none focus:border-[#10b981]/50 focus:ring-1 focus:ring-[#10b981]/50 transition-all resize-none placeholder:text-[#333]" 
+                                                      placeholder="Paste XML Response..." />
+                                                  {pendingChanges.length > 0 && (
+                                                      <div className="absolute inset-0 bg-[#050505]/90 backdrop-blur-md rounded-xl border border-white/10 flex flex-col z-50">
+                                                           {/* Diff Logic is same as before but encapsulated */}
+                                                           <div className="h-14 border-b border-white/10 flex items-center justify-between px-6">
+                                                               <span className="font-bold text-[#10b981] tracking-widest text-xs uppercase">Pending Changes</span>
+                                                               <div className="flex gap-2">
+                                                                   <button onClick={() => setPendingChanges([])} className="px-4 py-1.5 text-xs text-[#71717a] hover:text-white">CANCEL</button>
+                                                                   <button onClick={() => confirmExecute(null, pendingChanges)} className="px-4 py-1.5 bg-[#10b981] text-black font-bold text-xs rounded hover:opacity-90 shadow-[0_0_15px_rgba(16,185,129,0.3)]">APPLY ALL</button>
+                                                               </div>
+                                                           </div>
+                                                           <div className="flex-1 flex min-h-0">
+                                                               <div className="w-64 border-r border-white/10 overflow-y-auto">
+                                                                    {pendingChanges.map((c, i) => (
+                                                                        <div key={i} onClick={() => setSelectedChangeIdx(i)} className={`p-4 border-b border-white/5 cursor-pointer hover:bg-white/5 ${selectedChangeIdx === i ? 'bg-white/5 border-l-2 border-l-[#10b981]' : ''}`}>
+                                                                             <div className={`text-[10px] font-bold uppercase mb-1 ${c.type === 'write' ? 'text-green-500' : c.type === 'edit' ? 'text-blue-500' : 'text-red-500'}`}>{c.type}</div>
+                                                                             <div className="text-xs font-mono truncate text-[#a1a1aa]">{c.path}</div>
+                                                                        </div>
+                                                                    ))}
+                                                               </div>
+                                                               <div className="flex-1 overflow-auto p-6 font-mono text-xs bg-black/40">
+                                                                    {pendingChanges[selectedChangeIdx]?.diff?.map((l, idx) => (
+                                                                        <div key={idx} className={`flex ${l.type === 'add' ? 'bg-green-500/10 text-green-400' : l.type === 'del' ? 'bg-red-500/10 text-red-500' : 'text-[#71717a]'}`}>
+                                                                            <span className="w-8 select-none text-right pr-4 opacity-50">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ''}</span>
+                                                                            <span className="whitespace-pre-wrap">{l.content}</span>
+                                                                        </div>
+                                                                    ))}
+                                                               </div>
+                                                           </div>
+                                                      </div>
+                                                  )}
+                                              </div>
+                                              <div className="w-80 flex flex-col gap-4">
+                                                   <div className="flex-1 bg-[#050505]/50 border border-white/10 rounded-xl overflow-hidden flex flex-col">
+                                                       <div className="h-10 border-b border-white/10 bg-white/5 flex items-center px-4 justify-between">
+                                                            <span className="text-[10px] uppercase font-bold text-[#71717a]">Logs</span>
+                                                            <button onClick={() => setLogs([])}><Icon n="trash-2" s={12} c="text-[#71717a] hover:text-white" /></button>
+                                                       </div>
+                                                       <div className="flex-1 p-3 font-mono text-[10px] text-[#a1a1aa] overflow-y-auto space-y-1">
+                                                            {logs.map((l, i) => <div key={i} className="break-all border-l border-white/10 pl-2">{l}</div>)}
+                                                       </div>
+                                                   </div>
+                                                   <button onClick={execute} className="h-12 bg-[#10b981] text-black font-bold rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.3)] flex items-center justify-center gap-2">
+                                                        <Icon n="play" s={18} /> EXECUTE
+                                                   </button>
+                                              </div>
+                                          </div>
+                                      )}
+
+                                      {tab === 'files' && (
+                                          <div className="p-6 h-full flex flex-col">
+                                              <div className="glass rounded-xl flex-1 bg-[#050505]/30 border border-white/10 p-4 overflow-y-auto">
+                                                   {files.map(n => <FileNode key={n.path} node={n} selected={selected} toggleSelect={toggleSelect} />)}
+                                              </div>
+                                          </div>
+                                      )}
+
+                                      {tab === 'git' && (
+                                           <div className="p-6 h-full flex flex-col gap-6">
+                                               <div className="flex gap-4">
+                                                   <div className="flex-1 p-4 rounded-xl border border-white/10 bg-white/5">
+                                                       <div className="text-xs font-bold text-[#71717a] uppercase mb-2">Branch</div>
+                                                       <div className="text-xl font-bold text-white flex items-center gap-2"><Icon n="git-branch" s={20} /> {gitState.branch || "No Repo"}</div>
+                                                   </div>
+                                                   <div className="flex gap-2">
+                                                       <button onClick={() => runGit('pull')} className="px-6 rounded-xl border border-white/10 bg-white/5 text-white hover:bg-white/10 font-bold text-xs">PULL</button>
+                                                       <button onClick={() => runGit('push')} className="px-6 rounded-xl bg-[#10b981] text-black hover:opacity-90 font-bold text-xs">PUSH</button>
+                                                   </div>
+                                               </div>
+                                               <div className="flex-1 rounded-xl border border-white/10 bg-[#050505]/50 overflow-hidden flex flex-col">
+                                                    <div className="h-10 border-b border-white/10 px-4 flex items-center text-xs font-bold text-[#71717a]">STATUS</div>
+                                                    <pre className="flex-1 p-4 font-mono text-xs text-[#a1a1aa] overflow-auto">{gitState.status}</pre>
+                                               </div>
+                                           </div>
+                                      )}
+                                      
+                                      {tab === 'terminal' && <TerminalManager theme="dark" />}
+
+                                      {tab === 'backups' && (
+                                           <div className="p-6 h-full overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                                {backups.map(b => (
+                                                    <div key={b.timestamp} className="p-4 rounded-xl border border-white/10 bg-white/5 group hover:border-[#10b981]/50 transition-all">
+                                                         <div className="flex justify-between items-start mb-2">
+                                                             <div className="font-mono text-xs text-[#10b981]">{b.timestamp}</div>
+                                                             <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                                 <button onClick={() => restoreBackup(b.timestamp)} className="p-1 hover:text-[#10b981]"><Icon n="rotate-ccw" s={14}/></button>
+                                                                 <button onClick={() => deleteBackup(b.timestamp)} className="p-1 hover:text-red-500"><Icon n="trash" s={14}/></button>
+                                                             </div>
+                                                         </div>
+                                                         <div className="text-[10px] text-[#71717a]">{b.files.length} files</div>
+                                                    </div>
+                                                ))}
+                                           </div>
+                                      )}
+
+                                      {tab === 'settings' && (
+                                          <div className="p-10 max-w-2xl mx-auto w-full space-y-8">
+                                               <div className="space-y-4">
+                                                    <h3 className="text-sm font-bold text-[#71717a] uppercase tracking-widest">Global Config</h3>
+                                                    
+                                                    {/* Heavy UI Mode Toggle */}
+                                                    <div className="p-4 rounded-xl border-l-4 border-[#10b981] bg-white/5 flex items-center justify-between">
+                                                         <div>
+                                                              <div className="font-bold text-white">Heavy UI Mode</div>
+                                                              <div className="text-xs text-[#71717a]">Recommended for users who have professional experience (Requires Relaunch)</div>
+                                                         </div>
+                                                         <div onClick={() => updateConfig('clean_mode', !config.clean_mode)} className={`w-12 h-6 rounded-full cursor-pointer relative transition-colors ${config.clean_mode ? 'bg-[#10b981]' : 'bg-white/10'}`}>
+                                                              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${config.clean_mode ? 'left-7' : 'left-1'}`} />
+                                                         </div>
+                                                    </div>
+
+                                                    {/* Advanced Mode Toggle */}
+                                                    <div className="p-4 rounded-xl border border-white/10 bg-white/5 flex items-center justify-between">
+                                                         <div>
+                                                              <div className="font-bold text-white">Advanced Code Review</div>
+                                                              <div className="text-xs text-[#71717a]">Require diff approval for all file changes</div>
+                                                         </div>
+                                                         <div onClick={() => updateConfig('advanced_mode', !config.advanced_mode)} className={`w-12 h-6 rounded-full cursor-pointer relative transition-colors ${config.advanced_mode ? 'bg-[#10b981]' : 'bg-white/10'}`}>
+                                                              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${config.advanced_mode ? 'left-7' : 'left-1'}`} />
+                                                         </div>
+                                                    </div>
+                                                    
+                                                    {/* System Prompt */}
+                                                    <div className="space-y-2">
+                                                        <div className="text-xs font-bold text-[#71717a] uppercase">System Prompt Template</div>
+                                                        <textarea className="w-full h-40 bg-[#050505] border border-white/10 rounded-xl p-4 font-mono text-xs text-[#a1a1aa] focus:border-[#10b981]/50 outline-none" 
+                                                            value={config.system_prompt_template} 
+                                                            onChange={e => setConfig({...config, system_prompt_template: e.target.value})} 
+                                                            onBlur={() => updateConfig('system_prompt_template', config.system_prompt_template)}
+                                                        />
+                                                    </div>
+                                               </div>
+                                          </div>
+                                      )}
+
+                                  </motion.div>
+                              </AnimatePresence>
+                          </div>
+                     </motion.div>
+                </div>
+            )
+        };
+
+
+        const Launcher = () => {
+            const [config, setConfig] = useState(null);
+            useEffect(() => {
+                fetch(`${API}/api/init`).then(r => r.json()).then(d => setConfig(d.config));
+            }, []);
+
+            if (!config) return <div className="h-screen bg-black text-white flex items-center justify-center font-mono text-xs">LOADING...</div>;
+            if (config.clean_mode) return <CleanApp />;
+            return <LegacyApp />;
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<ErrorBoundary><Launcher /></ErrorBoundary>);
+    </script>
+</body>
+
+</html>
